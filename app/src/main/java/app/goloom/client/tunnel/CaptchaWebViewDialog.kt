@@ -396,15 +396,17 @@ private val TOKEN_HOOK_JS = """
 
 // Мобильный UA — на мобильной сети VK ожидает мобильное устройство;
 // desktop UA + IP мобильного оператора был сильным bot-маркером в
-// tun/. Pixel 8 / Chrome 146 — стабильный набор.
-private const val MOBILE_UA =
+// tun/. Pixel 8 / Chrome 146 — стабильный набор. Переиспользуется
+// VKLoginDialog.
+internal const val MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36"
 
 // Anti-bot JS-инъекция — то же что tun/CaptchaWebViewDialog.kt:285-325.
 // VK SDK при загрузке проверяет navigator.webdriver/plugins/etc; без
 // маскировки немедленно ставит флаг bot и captcha не проходит.
-private val ANTI_BOT_JS = """
+// Переиспользуется VKLoginDialog (страница логина гонит те же проверки).
+internal val ANTI_BOT_JS = """
 (function() {
   try { Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true }); } catch(e) {}
   try {

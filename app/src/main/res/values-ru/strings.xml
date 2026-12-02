@@ -166,6 +166,15 @@
     <string name="notif_expired_body">Сессия VK истекла, туннель больше не передаёт трафик. Переподключитесь, чтобы авторизоваться заново.</string>
     <string name="notif_action_reconnect">Переподключить</string>
 
+    <!-- VK account (non-anonymous sign-in for vk-turn-srtp) -->
+    <string name="settings_section_vk">Аккаунт VK</string>
+    <string name="settings_vk_cookie_toggle">Вход по аккаунту VK</string>
+    <string name="settings_vk_sign_in">Войти в VK…</string>
+    <string name="settings_vk_sign_in_detail_none">Вход не выполнен — звонки подключаются анонимно</string>
+    <string name="settings_vk_sign_in_detail_ok">Вход выполнен — креды минтим от имени этого пользователя</string>
+    <string name="settings_vk_sign_in_detail_ok_since">Вход выполнен %1$s</string>
+    <string name="settings_vk_remove_sign_in">Удалить вход в VK</string>
+
     <!-- Errors -->
     <string name="error_no_aar">Не подключён Goloom SDK — пересобери app/libs/goloom.aar</string>
     <string name="error_vpn_denied">Доступ к VPN запрещён</string>

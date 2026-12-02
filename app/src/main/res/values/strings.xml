@@ -166,6 +166,15 @@
     <string name="notif_expired_body">The VK session has expired, so the tunnel can no longer carry traffic. Reconnect to sign in again.</string>
     <string name="notif_action_reconnect">Reconnect</string>
 
+    <!-- VK account (non-anonymous sign-in for vk-turn-srtp) -->
+    <string name="settings_section_vk">VK account</string>
+    <string name="settings_vk_cookie_toggle">Sign in with a VK account</string>
+    <string name="settings_vk_sign_in">Sign in to VK…</string>
+    <string name="settings_vk_sign_in_detail_none">Not signed in — calls are joined anonymously</string>
+    <string name="settings_vk_sign_in_detail_ok">Signed in — credentials are minted as this user</string>
+    <string name="settings_vk_sign_in_detail_ok_since">Signed in on %1$s</string>
+    <string name="settings_vk_remove_sign_in">Remove VK sign-in</string>
+
     <!-- Errors -->
     <string name="error_no_aar">Goloom SDK is missing — rebuild app/libs/goloom.aar</string>
     <string name="error_vpn_denied">VPN permission denied</string>

@@ -547,6 +547,26 @@ class GoloomVpnService : VpnService() {
         }
         goloomClient = client
 
+        // VK-вход: передаём сохранённую сессию аккаунта в Go до connect.
+        // VK закрыл анонимный join звонков — с cookie путь минтит креды от
+        // имени вошедшего пользователя (без капчи); без cookie Go уйдёт в
+        // анонимную лестницу, если тумблер в настройках выключен.
+        val vkAuth = SettingsManager.get(this)
+        val vkCookie =
+            if (vkAuth.vkCookieAuthEnabled.value) vkAuth.vkCookieHeader.value.trim() else ""
+        runCatching { client.setVKCookieAuth(vkCookie) }
+            .onSuccess {
+                log.info(
+                    LogSource.APP,
+                    if (vkCookie.isEmpty()) {
+                        "vk-turn-srtp: VK cookie auth off — anonymous ladder"
+                    } else {
+                        "vk-turn-srtp: VK cookie auth on (${vkCookie.length} chars)"
+                    },
+                )
+            }
+            .onFailure { log.warn(LogSource.APP, "vk-turn-srtp: setVKCookieAuth failed: ${it.message}") }
+
         // 1. Preview the link to learn tunnel address / MTU / DNS.
         val previewJson = try {
             withContext(Dispatchers.IO) { client.previewVKTurnProxyLink(connStr) }
@@ -622,7 +642,17 @@ class GoloomVpnService : VpnService() {
             log.info(LogSource.APP, "vk-turn-srtp: tunnel up")
         } catch (t: Throwable) {
             log.error(LogSource.APP, "vk-turn-srtp: connectVKTurnSRTP failed: ${t.message}")
-            controller.publishState(ConnectionState.Error(t.message ?: "vk-turn-srtp connect failed"))
+            // VK отверг сохранённый вход (cookie протух/отозван) — повтор
+            // не поможет, нужен новый логин. Код 7 = ErrVKLoginRequired из
+            // Go SDK; текст ошибки — запасной сигнал.
+            val code = runCatching { client.lastErrorCode() }.getOrDefault(0L)
+            val msg =
+                if (code == 7L || (t.message ?: "").contains("re-login")) {
+                    "VK-сессия устарела или отклонена — откройте Настройки → Аккаунт VK и войдите заново"
+                } else {
+                    t.message ?: "vk-turn-srtp connect failed"
+                }
+            controller.publishState(ConnectionState.Error(msg))
             teardown(); stopSelf(); return
         }
 

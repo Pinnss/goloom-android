@@ -87,6 +87,38 @@ class SettingsManager private constructor(context: Context) {
             runCatching { RoutingMode.valueOf(it) }.getOrDefault(RoutingMode.All)
         } ?: RoutingMode.All
 
+    // ── VK аккаунт (неанонимный вход для vk-turn-srtp) ───
+    // VK закрыл анонимный join звонков; клиент может вместо него минтить
+    // TURN-креды от имени вошедшего аккаунта (cookie-пара remixsid+p,
+    // собранная в VKLoginDialog). Cookie — креденшл: хранится в private
+    // SharedPreferences приложения, никогда не попадает в экспортируемые
+    // профили/ссылки.
+    private val _vkCookieAuthEnabled = MutableStateFlow(prefs.getBoolean(K_VK_COOKIE_AUTH, false))
+    val vkCookieAuthEnabled: StateFlow<Boolean> = _vkCookieAuthEnabled.asStateFlow()
+    fun setVkCookieAuthEnabled(v: Boolean) {
+        _vkCookieAuthEnabled.value = v
+        prefs.edit().putBoolean(K_VK_COOKIE_AUTH, v).apply()
+    }
+
+    private val _vkCookieHeader = MutableStateFlow(prefs.getString(K_VK_COOKIE_HEADER, "") ?: "")
+    val vkCookieHeader: StateFlow<String> = _vkCookieHeader.asStateFlow()
+    fun setVkCookieHeader(v: String) {
+        _vkCookieHeader.value = v
+        prefs.edit().putString(K_VK_COOKIE_HEADER, v).apply()
+    }
+
+    private val _vkCookieSavedAt = MutableStateFlow(prefs.getLong(K_VK_COOKIE_SAVED_AT, 0L))
+    val vkCookieSavedAt: StateFlow<Long> = _vkCookieSavedAt.asStateFlow()
+    fun setVkCookieSavedAt(v: Long) {
+        _vkCookieSavedAt.value = v
+        prefs.edit().putLong(K_VK_COOKIE_SAVED_AT, v).apply()
+    }
+
+    fun clearVKLogin() {
+        setVkCookieHeader("")
+        setVkCookieSavedAt(0L)
+    }
+
     companion object {
         private const val PREF_FILE = "goloom_settings"
         private const val K_CONNECT_LAUNCH = "connect_on_launch"
@@ -97,6 +129,9 @@ class SettingsManager private constructor(context: Context) {
         private const val K_DNS = "dns_servers"
         private const val K_LANG = "language"
         private const val K_ROUTING_MODE = "routing_mode"
+        private const val K_VK_COOKIE_AUTH = "vk_cookie_auth"
+        private const val K_VK_COOKIE_HEADER = "vk_cookie_header"
+        private const val K_VK_COOKIE_SAVED_AT = "vk_cookie_saved_at"
 
         @Volatile
         private var INSTANCE: SettingsManager? = null

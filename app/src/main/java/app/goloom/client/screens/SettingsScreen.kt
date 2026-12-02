@@ -52,6 +52,7 @@ import app.goloom.client.design.GRow
 import app.goloom.client.design.GSectionLabel
 import app.goloom.client.design.GSwitch
 import app.goloom.client.design.GTopBar
+import app.goloom.client.tunnel.VKLoginDialog
 
 @Composable
 fun SettingsScreen(
@@ -68,8 +69,12 @@ fun SettingsScreen(
     val autoReconnect by settings.autoReconnect.collectAsState()
     val blockIPv6 by settings.blockIPv6.collectAsState()
     val language by settings.language.collectAsState()
+    val vkCookieAuthEnabled by settings.vkCookieAuthEnabled.collectAsState()
+    val vkCookieHeader by settings.vkCookieHeader.collectAsState()
+    val vkCookieSavedAt by settings.vkCookieSavedAt.collectAsState()
 
     var showLanguageDialog by remember { mutableStateOf(false) }
+    var showVKLogin by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -149,6 +154,51 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(22.dp))
+            GSectionLabel(text = stringResource(R.string.settings_section_vk))
+            GCard(padding = PaddingValues(0.dp)) {
+                Column {
+                    GRow(
+                        title = stringResource(R.string.settings_vk_cookie_toggle),
+                        detail = vkAuthStatusText(vkCookieSavedAt),
+                        trailing = {
+                            GSwitch(
+                                on = vkCookieAuthEnabled,
+                                onToggle = { v ->
+                                    settings.setVkCookieAuthEnabled(v)
+                                    // Включили без сохранённого входа — сразу
+                                    // ведём логиниться; отказ в диалоге вернёт
+                                    // тумблер обратно (см. onDismiss ниже).
+                                    if (v && vkCookieHeader.isEmpty()) showVKLogin = true
+                                },
+                            )
+                        },
+                    )
+                    GRow(
+                        title = stringResource(R.string.settings_vk_sign_in),
+                        detail = if (vkCookieHeader.isEmpty()) {
+                            stringResource(R.string.settings_vk_sign_in_detail_none)
+                        } else {
+                            stringResource(R.string.settings_vk_sign_in_detail_ok)
+                        },
+                        trailing = { GChev() },
+                        onClick = { showVKLogin = true },
+                        last = vkCookieHeader.isEmpty(),
+                    )
+                    if (vkCookieHeader.isNotEmpty()) {
+                        GRow(
+                            title = stringResource(R.string.settings_vk_remove_sign_in),
+                            trailing = { GChev() },
+                            onClick = {
+                                settings.clearVKLogin()
+                                settings.setVkCookieAuthEnabled(false)
+                            },
+                            last = true,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
             GSectionLabel(text = stringResource(R.string.settings_section_about))
             GCard(padding = PaddingValues(0.dp)) {
                 Column {
@@ -213,7 +263,38 @@ fun SettingsScreen(
             onDismiss = { showLanguageDialog = false },
         )
     }
+
+    if (showVKLogin) {
+        VKLoginDialog(
+            onHarvested = { header ->
+                settings.setVkCookieHeader(header)
+                settings.setVkCookieSavedAt(System.currentTimeMillis())
+                settings.setVkCookieAuthEnabled(true)
+                showVKLogin = false
+            },
+            onDismiss = {
+                showVKLogin = false
+                // Передумали, а входа нет — тумблер не должен остаться
+                // включённым впустую (без cookie connect молча уйдёт в
+                // анонимную лестницу, что сейчас и сломано у VK).
+                if (settings.vkCookieHeader.value.isEmpty()) {
+                    settings.setVkCookieAuthEnabled(false)
+                }
+            },
+        )
+    }
 }
+
+@Composable
+private fun vkAuthStatusText(savedAt: Long): String =
+    if (savedAt > 0L) {
+        stringResource(
+            R.string.settings_vk_sign_in_detail_ok_since,
+            java.text.DateFormat.getDateInstance().format(java.util.Date(savedAt)),
+        )
+    } else {
+        stringResource(R.string.settings_vk_sign_in_detail_none)
+    }
 
 @Composable
 private fun languageLabel(lang: SettingsManager.Language): String = when (lang) {
