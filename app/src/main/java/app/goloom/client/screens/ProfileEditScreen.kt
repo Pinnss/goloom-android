@@ -112,6 +112,9 @@ fun ProfileEditScreen(
     var vkTurnMTU by remember {
         mutableStateOf(initial.optInt("vk_turn_mtu", 0).let { if (it == 0) "" else it.toString() })
     }
+    var vkTurnServerOverride by remember {
+        mutableStateOf(initial.optString("vk_turn_server_override"))
+    }
     // Read-only WG identity surface — the operator typically gets
     // these from the admin panel and shouldn't be regenerating them
     // by hand. Shown for visibility but disabled to prevent typos.
@@ -125,6 +128,7 @@ fun ProfileEditScreen(
     val currentVkTurnPeerAddress = rememberUpdatedState(vkTurnPeerAddress)
     val currentVkTurnNumConnections = rememberUpdatedState(vkTurnNumConnections)
     val currentVkTurnMTU = rememberUpdatedState(vkTurnMTU)
+    val currentVkTurnServerOverride = rememberUpdatedState(vkTurnServerOverride)
 
     DisposableEffect(profileId) {
         onDispose {
@@ -145,6 +149,10 @@ fun ProfileEditScreen(
             mutated.put(
                 "vk_turn_mtu",
                 currentVkTurnMTU.value.toIntOrNull() ?: 0,
+            )
+            mutated.put(
+                "vk_turn_server_override",
+                currentVkTurnServerOverride.value.trim(),
             )
 
             val newLink = runCatching { client.encodeProfileLink(mutated.toString()) }.getOrNull()
@@ -273,6 +281,12 @@ fun ProfileEditScreen(
                         onChange = { meeting = it },
                         label = "VK Call link (для TURN-credentials)",
                         placeholder = "https://vk.com/call/join/...",
+                    )
+                    field(
+                        value = vkTurnServerOverride,
+                        onChange = { vkTurnServerOverride = it },
+                        label = "TURN-релеи (пусто = релеи VK)",
+                        placeholder = "my.relay.example:3478:0:0,\$vkurls",
                     )
                     field(
                         value = vkTurnNumConnections,

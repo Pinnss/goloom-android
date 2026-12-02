@@ -158,6 +158,20 @@ class GoloomVpnService : VpnService() {
             .debounce(1_000)
             .onEach {
                 if (activeProfileId == null) return@onEach
+                // Сначала — сбросить отметки о релеях: что релей делал в
+                // прошлой сети, про новую не говорит ничего. Это НЕ reconnect:
+                // reconnect и так поднимает пул заново. Важно для случаев,
+                // когда сессия переживает handover на месте — autoReconnect
+                // выключен или событие попало в throttle ниже: иначе релей,
+                // помеченный на Wi-Fi, остаётся неиспользуемым на LTE, где он
+                // прекрасно работает.
+                runCatching { goloomClient?.notePathChange() }
+                    .onFailure {
+                        LogStore.get(this).warn(
+                            LogSource.APP,
+                            "notePathChange failed: ${it.message}",
+                        )
+                    }
                 if (!SettingsManager.get(this).autoReconnect.value) {
                     LogStore.get(this).info(
                         LogSource.APP,
