@@ -3,6 +3,7 @@ package app.goloom.client.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -76,6 +77,9 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showVKLogin by remember { mutableStateOf(false) }
 
+    // Box-обёртка: VKLoginDialog — оверлей в ЭТОМ окне (не Dialog-окно),
+    // иначе vh/dvh в WebView резолвятся в 0 и страница логина чернеет.
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -282,6 +286,7 @@ fun SettingsScreen(
                 }
             },
         )
+    }
     }
 }
 
