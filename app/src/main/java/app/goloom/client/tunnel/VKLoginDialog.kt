@@ -1,6 +1,8 @@
 package app.goloom.client.tunnel
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -200,13 +202,13 @@ fun VKLoginDialog(
                                 // поверх и без того тёмной страницы.
                                 settings.forceDark = android.webkit.WebSettings.FORCE_DARK_OFF
                             }
-                            // Desktop Chrome UA: VK отдаёт классический
-                            // desktop-логин (login.vk.ru / id.vk.ru desktop),
-                            // который целиком рендерится в WebView. Мобильный
-                            // no-password-флоу (isRedesigned=1) на Android-WebView
-                            // пытается уйти в приложение VK и умирает чёрным
-                            // экраном — видно в logcat по VKLoginWV.
-                            settings.userAgentString = DESKTOP_UA
+                            // Мобильный Chrome UA (тот же, что в диалоге
+                            // captcha): VK отдаёт мобильный web-флоу,
+                            // свёрстанный под телефон — без «desktop-страницы
+                            // в маленьком окне». Раньше здесь был desktop-UA,
+                            // но его держали только из-за чёрного экрана,
+                            // настоящей причиной которого был vh-баг выше.
+                            settings.userAgentString = MOBILE_UA
                             // Свежая сессия на каждый логин — чужой/протухший
                             // аккаунт из cookie-стора прошлой попытки не должен
                             // подмениться под нового пользователя.
@@ -220,6 +222,28 @@ fun VKLoginDialog(
                             cm.setAcceptThirdPartyCookies(this, true)
 
                             webViewClient = object : WebViewClient() {
+                                // «Войти через приложение» и любые другие
+                                // не-web переходы: Android-аналог того, как
+                                // iOS отдаёт vk:// системе. Приложение VK
+                                // (если установлено) откроется, а страница в
+                                // WebView дождётся подтверждения своим
+                                // poll'ом. Нет приложения → browser-fallback.
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
+                                    val url = request?.url?.toString() ?: return false
+                                    return tryLaunchExternal(url, view)
+                                }
+
+                                @Suppress("DEPRECATION")
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    url: String?,
+                                ): Boolean {
+                                    return url != null && tryLaunchExternal(url, view)
+                                }
+
                                 override fun onPageStarted(
                                     view: WebView?,
                                     url: String?,
@@ -228,9 +252,8 @@ fun VKLoginDialog(
                                     super.onPageStarted(view, url, favicon)
                                     android.util.Log.i(TAG_LOGIN, "page started: ${url?.take(120)}")
                                     // Логин-страница гонит те же bot-проверки,
-                                    // что и captcha (navigator.webdriver и т.п.);
-                                    // маскировка — desktop-консистентная, под UA.
-                                    view?.evaluateJavascript(ANTI_BOT_DESKTOP_JS) { _ -> }
+                                    // что и captcha (navigator.webdriver и т.п.).
+                                    view?.evaluateJavascript(ANTI_BOT_JS) { _ -> }
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -313,41 +336,58 @@ fun VKLoginDialog(
 
 private const val TAG_LOGIN = "VKLoginWV"
 
-// Desktop Chrome UA для страницы логина. Мобильный UA ведёт VK к
-// no-password-флоу с перебросом в приложение — на WebView он не работает
-// (чёрный экран на id.vk.ru). Desktop-флоу (пароль/2FA/капча) живёт
-// полностью в странице и ставит те же cookies remixsid + p.
-private const val DESKTOP_UA =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+/**
+ * Пробует отдать не-web переход системе — «Войти через приложение» VK и
+ * ему подобные (intent://, vk://, vkauth://). Аналог того, как iOS
+ * нативно открывает приложение VK из WKWebView. При неудаче (приложения
+ * нет) уходит на S.browser_fallback_url из intent://, чтобы страница
+ * продолжила свой web-фолбэк.
+ */
+private fun tryLaunchExternal(url: String, view: WebView?): Boolean {
+    if (url.startsWith("http://") || url.startsWith("https://")) return false
+    return try {
+        if (url.startsWith("intent://")) {
+            val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            intent.addCategory(Intent.CATEGORY_BROWSABLE)
+            intent.setComponent(null)
+            intent.setSelector(null)
+            view?.context?.startActivity(intent)
+            android.util.Log.i(TAG_LOGIN, "launched external intent (VK app)")
+        } else {
+            view?.context?.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            android.util.Log.i(TAG_LOGIN, "launched external scheme")
+        }
+        true
+    } catch (e: Exception) {
+        if (url.startsWith("intent://")) {
+            val fallback = intentFallbackUrl(url)
+            if (fallback != null) {
+                android.util.Log.i(TAG_LOGIN, "no app for intent — opening fallback")
+                view?.loadUrl(fallback)
+                return true
+            }
+        }
+        android.util.Log.w(TAG_LOGIN, "external launch failed: ${e.message}")
+        false
+    }
+}
 
-// Anti-bot-инъекция, консистентная с DESKTOP_UA: platform/maxTouchPoints/
-// userAgentData должны отвечать desktop-браузеру, иначе расхождение с UA
-// само по себе bot-маркер. webdriver в WebView всегда true — глушим.
-private val ANTI_BOT_DESKTOP_JS = """
-(function() {
-  try { Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true }); } catch(e) {}
-  try {
-    Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
-    Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 0 });
-    Object.defineProperty(navigator, 'plugins', {
-      get: () => [{name:'PDF Viewer'},{name:'Chrome PDF Viewer'},{name:'Chromium PDF Viewer'},{name:'Microsoft Edge PDF Viewer'},{name:'WebKit built-in PDF'}]
-    });
-    Object.defineProperty(navigator, 'languages', { get: () => ['ru-RU','ru','en-US','en'] });
-    if (navigator.userAgentData) {
-      try {
-        Object.defineProperty(navigator.userAgentData, 'mobile', { get: () => false });
-        Object.defineProperty(navigator.userAgentData, 'platform', { get: () => 'Windows' });
-      } catch(e) {}
+/**
+ * Достаёт S.browser_fallback_url из intent://-строки (он там
+ * URL-encoded). null — параметра нет.
+ */
+private fun intentFallbackUrl(intentUrl: String): String? {
+    val i = intentUrl.indexOf("S.browser_fallback_url=")
+    if (i < 0) return null
+    var v = intentUrl.substring(i + "S.browser_fallback_url=".length)
+    v = v.substringBefore(';').substringBefore("#Intent")
+    if (v.isEmpty()) return null
+    return try {
+        java.net.URLDecoder.decode(v, "UTF-8")
+    } catch (_: Exception) {
+        v
     }
-  } catch(e) {}
-  try {
-    if (!window.chrome) {
-      window.chrome = { runtime: {}, app: { isInstalled: false }, csi: function(){return {}}, loadTimes: function(){return {}} };
-    }
-  } catch(e) {}
-})();
-""".trimIndent()
+}
 
 /**
  * Достаёт значение cookie по имени из набора `name=value; name2=value2`
