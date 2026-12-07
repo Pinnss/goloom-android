@@ -2,6 +2,7 @@ package app.goloom.client.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,12 +20,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,11 +44,16 @@ import androidx.compose.ui.unit.sp
 import app.goloom.bridge.mobile.Mobile
 import app.goloom.client.R
 import app.goloom.client.data.ProfileStore
+import app.goloom.client.data.SettingsManager
 import app.goloom.client.design.G
 import app.goloom.client.design.GIconBtn
 import app.goloom.client.design.GIcons
 import app.goloom.client.design.GSectionLabel
 import app.goloom.client.design.GTopBar
+import app.goloom.client.tunnel.VKCreateCallDialog
+import app.goloom.client.tunnel.VKLoginDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -80,6 +89,20 @@ fun ProfileEditScreen(
     }
 
     val client = remember { Mobile.newClient() }
+
+    // VK account state for the create-call control: the saved login is the
+    // only thing that can mint a call (calls.start), regardless of the
+    // cookie-auth toggle — same rule as anton48's VKCallCreationGate.
+    val settings = remember { SettingsManager.get(context) }
+    val vkCookieHeader by settings.vkCookieHeader.collectAsState()
+    var showVKLogin by remember { mutableStateOf(false) }
+    var showCreateCall by remember { mutableStateOf(false) }
+    var createCallStatus by remember { mutableStateOf("") }
+    // Заголовок cookies, с которым открывается диалог создания звонка:
+    // после свежего входа collectAsState обновляется кадром позже, а
+    // диалогу заголовок нужен сразу при композиции.
+    var createCallCookie by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     // Decode once on mount; keep the parsed JSON object as the
     // editor's source of truth.
@@ -164,6 +187,7 @@ fun ProfileEditScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -282,6 +306,74 @@ fun ProfileEditScreen(
                         label = "VK Call link (для TURN-credentials)",
                         placeholder = "https://vk.com/call/join/...",
                     )
+                    // Создание звонка от своего аккаунта (calls.start):
+                    // ссылка, созданная через API, переживает выход
+                    // создателя — в отличие от ссылки, созданной руками
+                    // в браузере. Требует сохранённого входа в VK.
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            if (vkCookieHeader.isBlank()) showVKLogin = true else {
+                                createCallCookie = vkCookieHeader
+                                showCreateCall = true
+                            }
+                        },
+                    ) {
+                        Text("Создать звонок VK…")
+                    }
+                    Text(
+                        text = if (vkCookieHeader.isBlank()) {
+                            "Требуется вход в VK (Настройки → Аккаунт VK). Открою вход, если нажать."
+                        } else {
+                            "Создаст новый звонок от имени сохранённого входа VK и подставит ссылку сюда."
+                        },
+                        color = G.textMute,
+                        style = TextStyle(fontSize = 11.sp),
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    if (createCallStatus.isNotBlank()) {
+                        Text(
+                            text = createCallStatus,
+                            color = if (createCallStatus.startsWith("Звонок") || createCallStatus.startsWith("WorkSpace")) G.ok else G.err,
+                            style = TextStyle(fontSize = 11.sp),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    // Второй способ: звонок VK WorkSpace, создаваемый гостем —
+                    // к нему можно подключаться анонимно, без аккаунта VK.
+                    // Это то, что работает при выключенном тумблере входа.
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            createCallStatus = ""
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { client.createWorkspaceCall() }
+                                    .onSuccess { link ->
+                                        meeting = link
+                                        createCallStatus = "WorkSpace-звонок создан ✓ — гостевое подключение"
+                                    }
+                                    .onFailure { t ->
+                                        createCallStatus = "Не получилось: ${t.message}"
+                                    }
+                            }
+                        },
+                    ) {
+                        Text("Создать звонок WorkSpace (гость)…")
+                    }
+                    Text(
+                        text = "Создаёт звонок VK WorkSpace гостем — без аккаунта VK. Такой звонок подключается анонимно: тумблер входа в Настройках на него не влияет.",
+                        color = G.textMute,
+                        style = TextStyle(fontSize = 11.sp),
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                    if (isWorkspaceMeeting(meeting)) {
+                        Text(
+                            text = "В профиле WorkSpace-звонок — подключение гостем, аккаунт VK не нужен.",
+                            color = G.ok,
+                            style = TextStyle(fontSize = 11.sp),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
                     field(
                         value = vkTurnServerOverride,
                         onChange = { vkTurnServerOverride = it },
@@ -332,6 +424,40 @@ fun ProfileEditScreen(
             Spacer(modifier = Modifier.height(40.dp))
         }
     }
+
+    if (showVKLogin) {
+        VKLoginDialog(
+            onHarvested = { header ->
+                settings.setVkCookieHeader(header)
+                settings.setVkCookieSavedAt(System.currentTimeMillis())
+                settings.setVkCookieAuthEnabled(true)
+                createCallCookie = header
+                showVKLogin = false
+                showCreateCall = true
+            },
+            onDismiss = { showVKLogin = false },
+        )
+    }
+
+    if (showCreateCall) {
+        VKCreateCallDialog(
+            cookieHeader = createCallCookie,
+            onToken = { token ->
+                scope.launch(Dispatchers.IO) {
+                    runCatching { client.createVKCall(token) }
+                        .onSuccess { link ->
+                            meeting = link
+                            createCallStatus = "Звонок создан ✓ — ссылка подставлена"
+                        }
+                        .onFailure { t ->
+                            createCallStatus = "Не получилось: ${t.message}"
+                        }
+                }
+            },
+            onDismiss = { showCreateCall = false },
+        )
+    }
+    }
 }
 
 /**
@@ -340,6 +466,16 @@ fun ProfileEditScreen(
  * a fallback so a bad import doesn't lock the operator out of
  * editing the profile.
  */
+
+/**
+ * Отличает ссылку звонка VK WorkSpace (calls.myteam.mail.ru) — к ней
+ * клиент подключается гостем, анонимно. Дублирует host-правило Go-части
+ * (vkcalls.IsWorkspaceLink): тип звонка решает хост, и только он.
+ */
+private fun isWorkspaceMeeting(meeting: String): Boolean {
+    val m = meeting.trim().lowercase()
+    return m.contains("calls.myteam.mail.ru")
+}
 @Composable
 private fun RawConnStrEditor(
     profile: app.goloom.client.data.Profile,

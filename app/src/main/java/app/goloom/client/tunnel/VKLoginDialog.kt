@@ -343,7 +343,7 @@ private const val TAG_LOGIN = "VKLoginWV"
  * нет) уходит на S.browser_fallback_url из intent://, чтобы страница
  * продолжила свой web-фолбэк.
  */
-private fun tryLaunchExternal(url: String, view: WebView?): Boolean {
+internal fun tryLaunchExternal(url: String, view: WebView?): Boolean {
     if (url.startsWith("http://") || url.startsWith("https://")) return false
     return try {
         if (url.startsWith("intent://")) {
@@ -393,7 +393,7 @@ private fun intentFallbackUrl(intentUrl: String): String? {
  * Достаёт значение cookie по имени из набора `name=value; name2=value2`
  * (формат CookieManager.getCookie). Пустая строка — cookie нет.
  */
-private fun cookieValue(jar: String, name: String): String {
+internal fun cookieValue(jar: String, name: String): String {
     for (pair in jar.split(';')) {
         val kv = pair.trim().split('=', limit = 2)
         if (kv.size == 2 && kv[0] == name && kv[1].isNotEmpty()) {
